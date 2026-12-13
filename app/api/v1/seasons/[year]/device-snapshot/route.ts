@@ -1,0 +1,21 @@
+import { schedulesCollection } from "@/lib/database";
+import { apiError } from "@/lib/http";
+import { deviceSnapshot, documentCalendar, etagMatches, validSeason } from "@/lib/schedule";
+
+export const runtime = "nodejs";
+type Context = { params: Promise<{ year: string }> };
+
+export async function GET(request: Request, context: Context) {
+  const year = validSeason((await context.params).year);
+  if (!year) return apiError(422, "INVALID_SEASON", "Invalid season year.");
+  try {
+    const record = await (await schedulesCollection()).findOne({ season: year });
+    if (!record) return apiError(404, "SEASON_NOT_FOUND", "Season is not published.");
+    const snapshot = deviceSnapshot(documentCalendar(record));
+    const headers = { ETag: snapshot.etag, "Cache-Control": "public, max-age=60" };
+    if (etagMatches(request.headers.get("if-none-match"), snapshot.etag)) return new Response(null, { status: 304, headers });
+    return Response.json(snapshot.body, { headers });
+  } catch {
+    return apiError(503, "STORAGE_UNAVAILABLE", "MongoDB is unavailable.");
+  }
+}

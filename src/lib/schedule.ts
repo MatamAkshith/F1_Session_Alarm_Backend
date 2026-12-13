@@ -1,0 +1,145 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import type { Calendar, Event, SeasonDocument, Session } from "./database";
+
+export const PRE_ALERT_SECONDS = Array.from({ length: 24 }, (_, index) => 86400 - index * 3600).concat(600);
+
+const date = z.string().regex(/^\d{4}-\d\d-\d\d$/)
+  .refine((value) => Number(value.slice(0, 4)) > 0 && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
+const timestamp = z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/)
+  .refine((value) => date.safeParse(value.slice(0, 10)).success && Number.isFinite(Date.parse(value)) &&
+    Number(value.slice(11, 13)) <= 23 && Number(value.slice(14, 16)) <= 59 && Number(value.slice(17, 19)) <= 59);
+
+const sessionSchema = z.object({
+  session_id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,99}$/),
+  type: z.enum(["PRACTICE_1", "PRACTICE_2", "PRACTICE_3", "SPRINT_QUALIFYING", "SPRINT", "QUALIFYING", "RACE"]),
+  start_time_utc: timestamp.nullable(),
+  status: z.enum(["CONFIRMED", "TBA", "CANCELLED", "RESCHEDULED", "COMPLETED"]),
+}).strict().refine((session) =>
+  !(["CONFIRMED", "RESCHEDULED", "COMPLETED"].includes(session.status) && session.start_time_utc === null) &&
+  !(session.status === "TBA" && session.start_time_utc !== null),
+);
+
+const eventSchema = z.object({
+  event_id: z.string().regex(/^\d{4}-[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  round: z.number().int().min(1).max(30),
+  name: z.string().trim().min(1).max(120),
+  country: z.string().trim().min(1).max(80),
+  circuit: z.string().max(120).nullable().optional(),
+  weekend_type: z.enum(["standard", "sprint", "TBA"]),
+  weekend_start_date: date.nullable().optional(),
+  weekend_end_date: date.nullable().optional(),
+  timezone: z.string().min(1).max(64).refine((value) => {
+    try { new Intl.DateTimeFormat("en-US", { timeZone: value }); return true; } catch { return false; }
+  }),
+  sessions: z.array(sessionSchema).max(20),
+}).strict().refine((event) =>
+  (event.weekend_start_date == null) === (event.weekend_end_date == null) &&
+  (!event.weekend_start_date || event.weekend_end_date! >= event.weekend_start_date) &&
+  event.sessions.every((session) => session.session_id.startsWith(`${event.event_id}-`)) &&
+  new Set(event.sessions.map(({ session_id }) => session_id)).size === event.sessions.length,
+);
+
+const calendarSchema = z.object({
+  season: z.number().int().min(2024).max(2100),
+  version: z.number().int().positive().optional(),
+  last_updated: timestamp.optional(),
+  source: z.string().min(1).max(300),
+  verification_status: z.enum(["OFFICIAL", "THIRD_PARTY", "MANUALLY_VERIFIED", "SYNTHETIC"]),
+  events: z.array(eventSchema).min(1).max(30),
+}).strict().refine((calendar) => {
+  const eventIds = calendar.events.map(({ event_id }) => event_id);
+  const rounds = calendar.events.map(({ round }) => round);
+  const sessionIds = calendar.events.flatMap((event) => event.sessions.map(({ session_id }) => session_id));
+  return calendar.events.every((event) => event.event_id.startsWith(`${calendar.season}-`)) &&
+    new Set(eventIds).size === eventIds.length && new Set(rounds).size === rounds.length &&
+    new Set(sessionIds).size === sessionIds.length;
+});
+
+export function validateCalendar(input: unknown, season: number): Calendar | null {
+  const result = calendarSchema.safeParse(input);
+  if (!result.success || result.data.season !== season) return null;
+  return {
+    ...result.data,
+    version: result.data.version ?? 1,
+    last_updated: result.data.last_updated ?? new Date().toISOString(),
+    events: result.data.events.map((event) => ({
+      ...event,
+      circuit: event.circuit ?? null,
+      weekend_start_date: event.weekend_start_date ?? null,
+      weekend_end_date: event.weekend_end_date ?? null,
+    })),
+  };
+}
+
+export function validSeason(value: string): number | null {
+  if (!/^\d{4}$/.test(value)) return null;
+  const season = Number(value);
+  return season >= 2024 && season <= 2100 ? season : null;
+}
+
+export function isAdmin(request: Request): boolean {
+  const expected = process.env.ADMIN_API_TOKEN ?? "";
+  const supplied = /^Bearer (.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
+  const suppliedBytes = Buffer.from(supplied);
+  const expectedBytes = Buffer.from(expected);
+  if (!expected || suppliedBytes.length !== expectedBytes.length) return false;
+  return timingSafeEqual(suppliedBytes, expectedBytes);
+}
+
+export function etagMatches(header: string | null, etag: string): boolean {
+  return (header ?? "").split(",").some((candidate) => {
+    const value = candidate.trim().replace(/^W\//, "");
+    return value === "*" || value === etag;
+  });
+}
+
+export function deviceSnapshot(calendar: Calendar, now = new Date()) {
+  const upcoming: { ms: number; event: Event; session: Session }[] = [];
+  for (const event of calendar.events) {
+    for (const session of event.sessions) {
+      const ms = session.start_time_utc ? Date.parse(session.start_time_utc) : NaN;
+      if (ms > now.getTime() && ["CONFIRMED", "RESCHEDULED"].includes(session.status)) upcoming.push({ ms, event, session });
+    }
+  }
+  upcoming.sort((a, b) => a.ms - b.ms || a.session.session_id.localeCompare(b.session.session_id));
+  const upcomingSessions = upcoming.map(({ event, session }) => ({
+    session_id: session.session_id,
+    event_id: event.event_id,
+    round: event.round,
+    event_name: event.name,
+    country: event.country,
+    circuit: event.circuit,
+    timezone: event.timezone,
+    weekend_type: event.weekend_type,
+    type: session.type,
+    start_time_utc: session.start_time_utc,
+    status: session.status,
+  }));
+  const serverTime = now.toISOString();
+  const fingerprint = createHash("sha256").update(`${calendar.version}:${PRE_ALERT_SECONDS.join(",")}:${upcomingSessions.map((session) => `${session.session_id}@${session.start_time_utc}:${session.status}`).join("|")}`).digest("hex").slice(0, 12);
+  return {
+    etag: `"${calendar.version}-${fingerprint}"`,
+    body: {
+      schema_version: 1,
+      season: calendar.season,
+      schedule_version: calendar.version,
+      verification_status: calendar.verification_status,
+      generated_at_utc: serverTime,
+      server_time_utc: serverTime,
+      poll_interval_seconds: 3600,
+      alarm_config: {
+        pre_alert_seconds: PRE_ALERT_SECONDS,
+        session_start_seconds: 0,
+        eligible_statuses: ["CONFIRMED", "RESCHEDULED"],
+        excluded_statuses: ["TBA", "CANCELLED", "COMPLETED"],
+      },
+      next_session: upcomingSessions[0] ?? null,
+      upcoming_sessions: upcomingSessions,
+    },
+  };
+}
+
+export function documentCalendar(document: SeasonDocument): Calendar {
+  return { ...document.calendar, version: document.version, last_updated: document.last_updated };
+}
