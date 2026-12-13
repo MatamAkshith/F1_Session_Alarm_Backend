@@ -25,7 +25,7 @@ const calendar = {
 };
 
 test("repository sample calendar passes the API schedule contract", () => {
-  const sample = JSON.parse(readFileSync(new URL("../../../data/2027.sample.json", import.meta.url), "utf8"));
+  const sample = JSON.parse(readFileSync(new URL("../../data/2027.sample.json", import.meta.url), "utf8"));
   assert.ok(validateCalendar(sample, 2027));
 });
 

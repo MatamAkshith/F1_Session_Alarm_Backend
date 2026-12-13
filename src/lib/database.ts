@@ -7,7 +7,10 @@ export async function schedulesCollection() {
   if (!uri) throw new Error("MONGODB_URI is not configured");
 
   const state = globalThis as GlobalMongo;
-  state.mongoPromise ??= new MongoClient(uri).connect();
+  state.mongoPromise ??= new MongoClient(uri, {
+    serverSelectionTimeoutMS: 5000,
+    connectTimeoutMS: 5000,
+  }).connect();
   let client: MongoClient;
   try {
     client = await state.mongoPromise;

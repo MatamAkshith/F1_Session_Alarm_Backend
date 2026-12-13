@@ -1,0 +1,77 @@
+{
+  "season": 2027,
+  "version": 1,
+  "last_updated": "2027-01-01T00:00:00Z",
+  "source": "synthetic-test-fixture",
+  "verification_status": "SYNTHETIC",
+  "events": [
+    {
+      "event_id": "2027-australia",
+      "round": 1,
+      "name": "Australian Grand Prix",
+      "country": "Australia",
+      "circuit": "Albert Park Circuit",
+      "weekend_type": "standard",
+      "weekend_start_date": "2027-03-12",
+      "weekend_end_date": "2027-03-14",
+      "timezone": "Australia/Melbourne",
+      "sessions": [
+        {
+          "session_id": "2027-australia-practice-1",
+          "type": "PRACTICE_1",
+          "start_time_utc": "2027-03-12T01:30:00Z",
+          "status": "CONFIRMED"
+        },
+        {
+          "session_id": "2027-australia-qualifying",
+          "type": "QUALIFYING",
+          "start_time_utc": "2027-03-13T05:00:00Z",
+          "status": "CONFIRMED"
+        },
+        {
+          "session_id": "2027-australia-race",
+          "type": "RACE",
+          "start_time_utc": "2027-03-14T04:00:00Z",
+          "status": "CONFIRMED"
+        }
+      ]
+    },
+    {
+      "event_id": "2027-china",
+      "round": 2,
+      "name": "Chinese Grand Prix",
+      "country": "China",
+      "circuit": "Shanghai International Circuit",
+      "weekend_type": "sprint",
+      "weekend_start_date": "2027-03-19",
+      "weekend_end_date": "2027-03-21",
+      "timezone": "Asia/Shanghai",
+      "sessions": [
+        {
+          "session_id": "2027-china-practice-1",
+          "type": "PRACTICE_1",
+          "start_time_utc": "2027-03-19T03:30:00Z",
+          "status": "CONFIRMED"
+        },
+        {
+          "session_id": "2027-china-sprint-qualifying",
+          "type": "SPRINT_QUALIFYING",
+          "start_time_utc": "2027-03-19T07:30:00Z",
+          "status": "CONFIRMED"
+        },
+        {
+          "session_id": "2027-china-sprint",
+          "type": "SPRINT",
+          "start_time_utc": "2027-03-20T03:00:00Z",
+          "status": "CONFIRMED"
+        },
+        {
+          "session_id": "2027-china-race",
+          "type": "RACE",
+          "start_time_utc": null,
+          "status": "TBA"
+        }
+      ]
+    }
+  ]
+}
