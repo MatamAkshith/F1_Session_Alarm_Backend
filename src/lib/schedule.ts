@@ -10,13 +10,15 @@ export const TEST_PRE_ALERT_SECONDS = Array.from({ length: 22 }, (_, index) => 7
 
 export function buildTestAlarmRecord(season: number, now = new Date()): TestAlarmDocument {
   const createdAt = now.toISOString();
+  const epochSec = Math.floor(now.getTime() / 1000);
   const startMs = now.getTime() + 30 * 60 * 1000;
   const expiresMs = startMs + 15 * 60 * 1000;
+  const eventId = `${season}-test-grand-prix-${epochSec}`;
   return {
     _id: "active_test_alarm",
     season,
-    event_id: `${season}-test-grand-prix`,
-    session_id: `${season}-test-grand-prix-race`,
+    event_id: eventId,
+    session_id: `${eventId}-race`,
     event_name: "TEST GRAND PRIX",
     session_type: "RACE",
     country: "Test",

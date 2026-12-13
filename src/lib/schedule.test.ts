@@ -73,10 +73,15 @@ test("temporary 30-minute test alarm integrates into device snapshot and preserv
 
   const activeSnapshot = deviceSnapshot(parsed, now, testAlarm);
   assert.notEqual(activeSnapshot.etag, baseSnapshot.etag);
-  assert.equal(activeSnapshot.body.next_session?.session_id, "2027-test-grand-prix-race");
+  assert.equal(activeSnapshot.body.next_session?.session_id, testAlarm.session_id);
   assert.equal(activeSnapshot.body.next_session?.event_name, "TEST GRAND PRIX");
   assert.equal(activeSnapshot.body.upcoming_sessions.length, 2);
+  assert.equal(activeSnapshot.body.upcoming_sessions[0].session_id, testAlarm.session_id);
   assert.equal(activeSnapshot.body.upcoming_sessions[1].session_id, "2027-test-grand-prix-race");
+
+  // Subsequent activation at a later second produces a distinct session_id
+  const laterTestAlarm = buildTestAlarmRecord(2027, new Date(now.getTime() + 1000));
+  assert.notEqual(laterTestAlarm.session_id, testAlarm.session_id);
   assert.ok(activeSnapshot.body.alarm_config.pre_alert_seconds.includes(1200));
   assert.ok(activeSnapshot.body.alarm_config.pre_alert_seconds.includes(600));
   assert.ok(activeSnapshot.body.alarm_config.pre_alert_seconds.includes(300));
