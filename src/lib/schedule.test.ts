@@ -4,7 +4,11 @@ import test from "node:test";
 import {
   buildTestAlarmRecord,
   deviceSnapshot,
+  getScheduledTestAlarm,
   PRE_ALERT_SECONDS,
+  SCHEDULED_TEST_ACTIVE_FROM_UTC,
+  SCHEDULED_TEST_EXPIRES_AT_UTC,
+  SCHEDULED_TEST_START_UTC,
   TEST_PRE_ALERT_SECONDS,
   validateCalendar,
 } from "./schedule.ts";
@@ -96,6 +100,61 @@ test("temporary 30-minute test alarm integrates into device snapshot and preserv
   assert.deepEqual(expiredSnapshot.body.alarm_config.pre_alert_seconds, PRE_ALERT_SECONDS);
 
   // Official calendar object remains unmodified
+  assert.equal(parsed.events.length, 1);
+  assert.equal(parsed.events[0].event_id, "2027-test-grand-prix");
+});
+
+test("one-time scheduled 3:50 AM IST test alarm activates, updates ETag, and expires automatically", () => {
+  const parsed = validateCalendar(calendar, 2027);
+  assert.ok(parsed);
+
+  // 1. Before scheduled activation window
+  const before = new Date("2026-12-13T21:49:59Z");
+  assert.equal(getScheduledTestAlarm(2027, before), null);
+  const snapBefore = deviceSnapshot(parsed, before, getScheduledTestAlarm(2027, before));
+  assert.equal(snapBefore.body.upcoming_sessions.length, 1);
+  assert.equal(snapBefore.body.next_session?.session_id, "2027-test-grand-prix-race");
+  assert.deepEqual(snapBefore.body.alarm_config.pre_alert_seconds, PRE_ALERT_SECONDS);
+
+  // 2. Active window (e.g. 3:35 AM IST = 22:05:00Z, 15 min before 3:50 AM IST)
+  const during = new Date("2026-12-13T22:05:00Z");
+  const scheduled = getScheduledTestAlarm(2027, during);
+  assert.ok(scheduled);
+  assert.equal(scheduled.created_at_utc, SCHEDULED_TEST_ACTIVE_FROM_UTC);
+  assert.equal(scheduled.start_time_utc, SCHEDULED_TEST_START_UTC);
+  assert.equal(scheduled.expires_at_utc, SCHEDULED_TEST_EXPIRES_AT_UTC);
+  assert.equal(scheduled.session_id, "2027-test-grand-prix-20261213t222000z-race");
+
+  // Other seasons do not receive the 2027 test alarm
+  assert.equal(getScheduledTestAlarm(2028, during), null);
+
+  const snapDuring1 = deviceSnapshot(parsed, during, scheduled);
+  const snapDuring2 = deviceSnapshot(parsed, during, getScheduledTestAlarm(2027, during));
+  assert.notEqual(snapDuring1.etag, snapBefore.etag);
+  assert.equal(snapDuring1.etag, snapDuring2.etag);
+  assert.equal(snapDuring1.body.upcoming_sessions.length, 2);
+  assert.equal(snapDuring1.body.next_session?.session_id, "2027-test-grand-prix-20261213t222000z-race");
+  assert.equal(snapDuring1.body.next_session?.event_name, "TEST GRAND PRIX");
+  assert.equal(snapDuring1.body.next_session?.start_time_utc, "2026-12-13T22:20:00Z");
+  assert.equal(snapDuring1.body.alarm_config.pre_alert_seconds.length, 25);
+  assert.ok(snapDuring1.body.alarm_config.pre_alert_seconds.includes(1200));
+  assert.ok(snapDuring1.body.alarm_config.pre_alert_seconds.includes(600));
+  assert.ok(snapDuring1.body.alarm_config.pre_alert_seconds.includes(300));
+
+  // 3. After start / expiry, test session disappears and ETag + alarm_config revert
+  const afterStart = new Date("2026-12-13T22:21:00Z");
+  const snapAfterStart = deviceSnapshot(parsed, afterStart, getScheduledTestAlarm(2027, afterStart));
+  assert.equal(snapAfterStart.body.upcoming_sessions.length, 1);
+  assert.equal(snapAfterStart.body.next_session?.session_id, "2027-test-grand-prix-race");
+  assert.deepEqual(snapAfterStart.body.alarm_config.pre_alert_seconds, PRE_ALERT_SECONDS);
+  assert.notEqual(snapAfterStart.etag, snapDuring1.etag);
+
+  const afterExpiry = new Date("2026-12-13T22:36:00Z");
+  assert.equal(getScheduledTestAlarm(2027, afterExpiry), null);
+  const snapAfterExpiry = deviceSnapshot(parsed, afterExpiry, getScheduledTestAlarm(2027, afterExpiry));
+  assert.equal(snapAfterExpiry.etag, snapAfterStart.etag);
+
+  // 4. Official calendar remains unmodified
   assert.equal(parsed.events.length, 1);
   assert.equal(parsed.events[0].event_id, "2027-test-grand-prix");
 });

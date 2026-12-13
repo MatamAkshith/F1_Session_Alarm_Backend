@@ -8,6 +8,38 @@ export const PRE_ALERT_SECONDS = Array.from({ length: 24 }, (_, index) => 86400 
 // while adding 1200s (20m) and 300s (5m) alongside 600s (10m) during an active temporary test.
 export const TEST_PRE_ALERT_SECONDS = Array.from({ length: 22 }, (_, index) => 79200 - index * 3600).concat([1200, 600, 300]);
 
+export const SCHEDULED_TEST_SEASON = 2027;
+export const SCHEDULED_TEST_ACTIVE_FROM_UTC = "2026-12-13T21:50:00Z";
+export const SCHEDULED_TEST_START_UTC = "2026-12-13T22:20:00Z"; // 2026-12-14 03:50:00 IST
+export const SCHEDULED_TEST_EXPIRES_AT_UTC = "2026-12-13T22:35:00Z";
+
+export function getScheduledTestAlarm(season: number, now = new Date()): TestAlarmDocument | null {
+  if (season !== SCHEDULED_TEST_SEASON) return null;
+  const nowMs = now.getTime();
+  const activeFromMs = Date.parse(SCHEDULED_TEST_ACTIVE_FROM_UTC);
+  const expiresMs = Date.parse(SCHEDULED_TEST_EXPIRES_AT_UTC);
+  if (nowMs < activeFromMs || nowMs >= expiresMs) return null;
+
+  const eventId = "2027-test-grand-prix-20261213t222000z";
+  return {
+    _id: "scheduled_test_alarm_20261213t222000z",
+    season,
+    event_id: eventId,
+    session_id: `${eventId}-race`,
+    event_name: "TEST GRAND PRIX",
+    session_type: "RACE",
+    country: "Test",
+    circuit: "Test Circuit",
+    timezone: "UTC",
+    weekend_type: "standard",
+    status: "CONFIRMED",
+    created_at_utc: SCHEDULED_TEST_ACTIVE_FROM_UTC,
+    start_time_utc: SCHEDULED_TEST_START_UTC,
+    expires_at_utc: SCHEDULED_TEST_EXPIRES_AT_UTC,
+    pre_alert_seconds: TEST_PRE_ALERT_SECONDS,
+  };
+}
+
 export function buildTestAlarmRecord(season: number, now = new Date()): TestAlarmDocument {
   const createdAt = now.toISOString();
   const epochSec = Math.floor(now.getTime() / 1000);
@@ -139,7 +171,8 @@ export function deviceSnapshot(
   const testActive = Boolean(
     activeTestAlarm &&
     activeTestAlarm.season === calendar.season &&
-    Date.parse(activeTestAlarm.expires_at_utc) > now.getTime(),
+    Date.parse(activeTestAlarm.expires_at_utc) > now.getTime() &&
+    Date.parse(activeTestAlarm.start_time_utc) > now.getTime(),
   );
 
   if (testActive && activeTestAlarm) {
