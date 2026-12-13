@@ -1,8 +1,35 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { Calendar, Event, SeasonDocument, Session } from "./database";
+import type { Calendar, Event, SeasonDocument, Session, TestAlarmDocument } from "./database";
 
 export const PRE_ALERT_SECONDS = Array.from({ length: 24 }, (_, index) => 86400 - index * 3600).concat(600);
+
+// Keeps 25 strictly descending entries for ESP32 firmware compatibility (PARSER_PREALARM_COUNT = 25)
+// while adding 1200s (20m) and 300s (5m) alongside 600s (10m) during an active temporary test.
+export const TEST_PRE_ALERT_SECONDS = Array.from({ length: 22 }, (_, index) => 79200 - index * 3600).concat([1200, 600, 300]);
+
+export function buildTestAlarmRecord(season: number, now = new Date()): TestAlarmDocument {
+  const createdAt = now.toISOString();
+  const startMs = now.getTime() + 30 * 60 * 1000;
+  const expiresMs = startMs + 15 * 60 * 1000;
+  return {
+    _id: "active_test_alarm",
+    season,
+    event_id: `${season}-test-grand-prix`,
+    session_id: `${season}-test-grand-prix-race`,
+    event_name: "TEST GRAND PRIX",
+    session_type: "RACE",
+    country: "Test",
+    circuit: "Test Circuit",
+    timezone: "UTC",
+    weekend_type: "standard",
+    status: "CONFIRMED",
+    created_at_utc: createdAt,
+    start_time_utc: new Date(startMs).toISOString(),
+    expires_at_utc: new Date(expiresMs).toISOString(),
+    pre_alert_seconds: TEST_PRE_ALERT_SECONDS,
+  };
+}
 
 const date = z.string().regex(/^\d{4}-\d\d-\d\d$/)
   .refine((value) => Number(value.slice(0, 4)) > 0 && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
@@ -94,7 +121,11 @@ export function etagMatches(header: string | null, etag: string): boolean {
   });
 }
 
-export function deviceSnapshot(calendar: Calendar, now = new Date()) {
+export function deviceSnapshot(
+  calendar: Calendar,
+  now = new Date(),
+  activeTestAlarm: TestAlarmDocument | null = null,
+) {
   const upcoming: { ms: number; event: Event; session: Session }[] = [];
   for (const event of calendar.events) {
     for (const session of event.sessions) {
@@ -102,6 +133,38 @@ export function deviceSnapshot(calendar: Calendar, now = new Date()) {
       if (ms > now.getTime() && ["CONFIRMED", "RESCHEDULED"].includes(session.status)) upcoming.push({ ms, event, session });
     }
   }
+
+  const testActive = Boolean(
+    activeTestAlarm &&
+    activeTestAlarm.season === calendar.season &&
+    Date.parse(activeTestAlarm.expires_at_utc) > now.getTime(),
+  );
+
+  if (testActive && activeTestAlarm) {
+    const testMs = Date.parse(activeTestAlarm.start_time_utc);
+    if (testMs > now.getTime()) {
+      const testSession: Session = {
+        session_id: activeTestAlarm.session_id,
+        type: activeTestAlarm.session_type,
+        start_time_utc: activeTestAlarm.start_time_utc,
+        status: activeTestAlarm.status,
+      };
+      const testEvent: Event = {
+        event_id: activeTestAlarm.event_id,
+        round: 0,
+        name: activeTestAlarm.event_name,
+        country: activeTestAlarm.country,
+        circuit: activeTestAlarm.circuit,
+        weekend_type: activeTestAlarm.weekend_type,
+        weekend_start_date: activeTestAlarm.start_time_utc.slice(0, 10),
+        weekend_end_date: activeTestAlarm.start_time_utc.slice(0, 10),
+        timezone: activeTestAlarm.timezone,
+        sessions: [testSession],
+      };
+      upcoming.push({ ms: testMs, event: testEvent, session: testSession });
+    }
+  }
+
   upcoming.sort((a, b) => a.ms - b.ms || a.session.session_id.localeCompare(b.session.session_id));
   const upcomingSessions = upcoming.map(({ event, session }) => ({
     session_id: session.session_id,
@@ -116,8 +179,10 @@ export function deviceSnapshot(calendar: Calendar, now = new Date()) {
     start_time_utc: session.start_time_utc,
     status: session.status,
   }));
+  const preAlertSeconds =
+    testActive && activeTestAlarm ? activeTestAlarm.pre_alert_seconds : PRE_ALERT_SECONDS;
   const serverTime = now.toISOString();
-  const fingerprint = createHash("sha256").update(`${calendar.version}:${PRE_ALERT_SECONDS.join(",")}:${upcomingSessions.map((session) => `${session.session_id}@${session.start_time_utc}:${session.status}`).join("|")}`).digest("hex").slice(0, 12);
+  const fingerprint = createHash("sha256").update(`${calendar.version}:${preAlertSeconds.join(",")}:${upcomingSessions.map((session) => `${session.session_id}@${session.start_time_utc}:${session.status}`).join("|")}`).digest("hex").slice(0, 12);
   return {
     etag: `"${calendar.version}-${fingerprint}"`,
     body: {
@@ -129,7 +194,7 @@ export function deviceSnapshot(calendar: Calendar, now = new Date()) {
       server_time_utc: serverTime,
       poll_interval_seconds: 3600,
       alarm_config: {
-        pre_alert_seconds: PRE_ALERT_SECONDS,
+        pre_alert_seconds: preAlertSeconds,
         session_start_seconds: 0,
         eligible_statuses: ["CONFIRMED", "RESCHEDULED"],
         excluded_statuses: ["TBA", "CANCELLED", "COMPLETED"],

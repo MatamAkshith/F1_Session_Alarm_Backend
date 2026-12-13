@@ -1,4 +1,4 @@
-import { schedulesCollection } from "@/lib/database";
+import { schedulesCollection, testAlarmsCollection } from "@/lib/database";
 import { apiError } from "@/lib/http";
 import { deviceSnapshot, documentCalendar, etagMatches, validSeason } from "@/lib/schedule";
 
@@ -9,9 +9,12 @@ export async function GET(request: Request, context: Context) {
   const year = validSeason((await context.params).year);
   if (!year) return apiError(422, "INVALID_SEASON", "Invalid season year.");
   try {
-    const record = await (await schedulesCollection()).findOne({ season: year });
+    const [record, activeTestAlarm] = await Promise.all([
+      (await schedulesCollection()).findOne({ season: year }),
+      (await testAlarmsCollection()).findOne({ _id: "active_test_alarm", season: year }),
+    ]);
     if (!record) return apiError(404, "SEASON_NOT_FOUND", "Season is not published.");
-    const snapshot = deviceSnapshot(documentCalendar(record));
+    const snapshot = deviceSnapshot(documentCalendar(record), new Date(), activeTestAlarm);
     const headers = { ETag: snapshot.etag, "Cache-Control": "public, max-age=60" };
     if (etagMatches(request.headers.get("if-none-match"), snapshot.etag)) return new Response(null, { status: 304, headers });
     return Response.json(snapshot.body, { headers });

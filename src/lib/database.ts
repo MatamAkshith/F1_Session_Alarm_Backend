@@ -29,6 +29,43 @@ export async function schedulesCollection() {
   return collection;
 }
 
+export async function testAlarmsCollection() {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) throw new Error("MONGODB_URI is not configured");
+
+  const state = globalThis as GlobalMongo;
+  state.mongoPromise ??= new MongoClient(uri, {
+    serverSelectionTimeoutMS: 5000,
+    connectTimeoutMS: 5000,
+  }).connect();
+  let client: MongoClient;
+  try {
+    client = await state.mongoPromise;
+  } catch (error) {
+    state.mongoPromise = undefined;
+    throw error;
+  }
+  return client.db(process.env.MONGODB_DATABASE || "f1clock").collection<TestAlarmDocument>("test_alarms");
+}
+
+export type TestAlarmDocument = {
+  _id: string;
+  season: number;
+  event_id: string;
+  session_id: string;
+  event_name: string;
+  session_type: "RACE";
+  country: string;
+  circuit: string;
+  timezone: string;
+  weekend_type: "standard";
+  status: "CONFIRMED";
+  created_at_utc: string;
+  start_time_utc: string;
+  expires_at_utc: string;
+  pre_alert_seconds: number[];
+};
+
 export type SeasonDocument = {
   season: number;
   version: number;
