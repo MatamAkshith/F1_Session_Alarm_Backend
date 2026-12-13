@@ -171,14 +171,12 @@ export function deviceSnapshot(
   const testActive = Boolean(
     activeTestAlarm &&
     activeTestAlarm.season === calendar.season &&
-    Date.parse(activeTestAlarm.expires_at_utc) > now.getTime() &&
-    Date.parse(activeTestAlarm.start_time_utc) > now.getTime(),
+    Date.parse(activeTestAlarm.expires_at_utc) > now.getTime(),
   );
 
   if (testActive && activeTestAlarm) {
     const testMs = Date.parse(activeTestAlarm.start_time_utc);
-    if (testMs > now.getTime()) {
-      const testSession: Session = {
+    const testSession: Session = {
         session_id: activeTestAlarm.session_id,
         type: activeTestAlarm.session_type,
         start_time_utc: activeTestAlarm.start_time_utc,
@@ -197,7 +195,6 @@ export function deviceSnapshot(
         sessions: [testSession],
       };
       upcoming.push({ ms: testMs, event: testEvent, session: testSession });
-    }
   }
 
   upcoming.sort((a, b) => a.ms - b.ms || a.session.session_id.localeCompare(b.session.session_id));
