@@ -1,0 +1,19 @@
+{
+    "event_id":  "2027-esp-demo",
+    "round":  25,
+    "name":  "ESP Alarm Demo (Temporary)",
+    "country":  "Test",
+    "circuit":  "Synthetic test event",
+    "weekend_type":  "standard",
+    "weekend_start_date":  "2026-12-14",
+    "weekend_end_date":  "2026-12-14",
+    "timezone":  "Asia/Kolkata",
+    "sessions":  [
+                     {
+                         "session_id":  "2027-esp-demo-race",
+                         "type":  "RACE",
+                         "start_time_utc":  "2026-12-14T12:00:00Z",
+                         "status":  "CONFIRMED"
+                     }
+                 ]
+}

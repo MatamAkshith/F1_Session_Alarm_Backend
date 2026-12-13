@@ -24,3 +24,7 @@ Create a Node.js Web Service from the `F1_Session_Alarm_Backend` repository and 
 - `GET /api/v1/seasons/{year}/device-snapshot` returns the next future confirmed/rescheduled session, server time, and local alarm offsets: every hour from 24 hours to 1 hour before start, then 10 minutes and session start.
 
 The device endpoint is read-only and public. The Atlas URI and admin token stay on the server. Do not put either in the frontend bundle or ESP firmware.
+
+## Temporary ESP test data
+
+The published 2027 calendar currently includes the synthetic event in `fixtures/temporary-esp-demo-event.json`, with one test session at `2026-12-14T12:00:00Z`. It is only for checking the device countdown and alarm; it is not an official F1 session. Remove this event and restore the calendar's verification status before using the schedule as real F1 data.
