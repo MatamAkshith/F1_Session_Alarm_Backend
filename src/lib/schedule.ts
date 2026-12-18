@@ -10,9 +10,9 @@ export const TEST_PRE_ALERT_SECONDS = Array.from({ length: 22 }, (_, index) => 7
 
 export const DEMO_SESSION_SEASON = 2027;
 export const DEMO_EVENT_ID = "2026-demo";
-export const DEMO_SESSION_ID = "DEMO-F1-20261218-2100";
-export const DEMO_START_UTC = "2026-12-18T15:30:00Z"; // 2026-12-18 21:00 IST
-export const DEMO_END_UTC = "2026-12-18T16:00:00Z";   // 2026-12-18 21:30 IST
+export const DEMO_SESSION_ID = "DEMO-F1-20261218-2130";
+export const DEMO_START_UTC = "2026-12-18T16:00:00Z"; // 2026-12-18 21:30 IST
+export const DEMO_END_UTC = "2026-12-18T16:15:00Z";   // 2026-12-18 21:45 IST
 
 export type DemoEvent = Event & {
   sessions: (Session & { end_time_utc?: string | null })[];
@@ -210,10 +210,7 @@ export function deviceSnapshot(
     for (const session of event.sessions) {
       const s = session as Session & { end_time_utc?: string | null };
       const ms = s.start_time_utc ? Date.parse(s.start_time_utc) : NaN;
-      const endMs = s.end_time_utc ? Date.parse(s.end_time_utc) : NaN;
-      const isFutureOrActiveDemo =
-        ms > now.getTime() || (Number.isFinite(endMs) && endMs > now.getTime());
-      if (isFutureOrActiveDemo && ["CONFIRMED", "RESCHEDULED"].includes(s.status)) {
+      if (ms > now.getTime() && ["CONFIRMED", "RESCHEDULED"].includes(s.status)) {
         upcoming.push({ ms, event, session: s });
       }
     }

@@ -57,7 +57,7 @@ test("device snapshot only exposes future confirmed sessions for local alarms", 
   assert.equal(validateCalendar({ ...calendar, events: [] }, 2027), null);
 });
 
-test("temporary 2026-12-18 demo session is included in 2027 snapshot and preserves official events", () => {
+test("temporary 2026-12-18 21:30 IST demo session replaces old session and expires after start", () => {
   const parsed = validateCalendar(calendar, 2027);
   assert.ok(parsed);
 
@@ -69,13 +69,18 @@ test("temporary 2026-12-18 demo session is included in 2027 snapshot and preserv
   assert.equal(demo.round, 99);
   assert.equal(demo.timezone, "Asia/Kolkata");
   assert.equal(demo.sessions.length, 1);
-  assert.equal(demo.sessions[0].session_id, DEMO_SESSION_ID);
+  assert.equal(demo.sessions[0].session_id, "DEMO-F1-20261218-2130");
   assert.equal(demo.sessions[0].type, "PRACTICE_1");
   assert.equal(demo.sessions[0].status, "CONFIRMED");
-  assert.equal(demo.sessions[0].start_time_utc, DEMO_START_UTC);
-  assert.equal((demo.sessions[0] as { end_time_utc?: string }).end_time_utc, DEMO_END_UTC);
+  assert.equal(demo.sessions[0].start_time_utc, "2026-12-18T16:00:00Z");
+  assert.equal((demo.sessions[0] as { end_time_utc?: string }).end_time_utc, "2026-12-18T16:15:00Z");
+  assert.equal(
+    enriched.events.some((e) => e.sessions.some((s) => s.session_id === "DEMO-F1-20261218-2100")),
+    false,
+  );
 
-  const beforeStart = new Date("2026-12-18T15:20:00Z");
+  // Before 21:30 IST (16:00:00Z): demo session is selected as next_session
+  const beforeStart = new Date("2026-12-18T15:45:00Z");
   const snap = deviceSnapshot(parsed, beforeStart);
   assert.equal(snap.body.next_session?.session_id, DEMO_SESSION_ID);
   assert.equal(snap.body.next_session?.event_id, DEMO_EVENT_ID);
@@ -83,6 +88,13 @@ test("temporary 2026-12-18 demo session is included in 2027 snapshot and preserv
   assert.equal(snap.body.next_session?.start_time_utc, DEMO_START_UTC);
   assert.equal(snap.body.upcoming_sessions.length, 2);
   assert.equal(snap.body.upcoming_sessions[1].session_id, "2027-test-grand-prix-race");
+
+  // After 21:30 IST (16:00:00Z): demo session is no longer selected as upcoming
+  const afterStart = new Date("2026-12-18T16:00:01Z");
+  const snapAfter = deviceSnapshot(parsed, afterStart);
+  assert.equal(snapAfter.body.next_session?.session_id, "2027-test-grand-prix-race");
+  assert.equal(snapAfter.body.upcoming_sessions.length, 1);
+  assert.notEqual(snapAfter.etag, snap.etag);
 });
 
 test("temporary 30-minute test alarm integrates into device snapshot and preserves official calendar", () => {

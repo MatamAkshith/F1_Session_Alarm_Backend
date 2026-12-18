@@ -12,7 +12,7 @@ export async function GET(request: Request, context: Context) {
     const record = await (await schedulesCollection()).findOne({ season: year });
     if (!record) return apiError(404, "SEASON_NOT_FOUND", "Season is not published.");
     const demo = getDemoEvent20261218(year);
-    const etag = demo ? `"${record.version}-demo-20261218"` : `"${record.version}"`;
+    const etag = demo ? `"${record.version}-demo-20261218-2130"` : `"${record.version}"`;
     if (etagMatches(request.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers: noCacheHeaders(etag) });
     const calendar = withDemoEvent(documentCalendar(record));
     return Response.json(calendar, { headers: noCacheHeaders(etag) });
