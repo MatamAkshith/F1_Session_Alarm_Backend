@@ -8,6 +8,50 @@ export const PRE_ALERT_SECONDS = Array.from({ length: 24 }, (_, index) => 86400 
 // while adding 1200s (20m) and 300s (5m) alongside 600s (10m) during an active temporary test.
 export const TEST_PRE_ALERT_SECONDS = Array.from({ length: 22 }, (_, index) => 79200 - index * 3600).concat([1200, 600, 300]);
 
+export const DEMO_SESSION_SEASON = 2027;
+export const DEMO_EVENT_ID = "2026-demo";
+export const DEMO_SESSION_ID = "DEMO-F1-20261218-2100";
+export const DEMO_START_UTC = "2026-12-18T15:30:00Z"; // 2026-12-18 21:00 IST
+export const DEMO_END_UTC = "2026-12-18T16:00:00Z";   // 2026-12-18 21:30 IST
+
+export type DemoEvent = Event & {
+  sessions: (Session & { end_time_utc?: string | null })[];
+};
+
+export function getDemoEvent20261218(season: number): DemoEvent | null {
+  if (season !== DEMO_SESSION_SEASON) return null;
+  return {
+    event_id: DEMO_EVENT_ID,
+    round: 99,
+    name: "Demo Grand Prix",
+    country: "India",
+    circuit: "Demo Circuit",
+    weekend_type: "standard",
+    weekend_start_date: "2026-12-18",
+    weekend_end_date: "2026-12-18",
+    timezone: "Asia/Kolkata",
+    sessions: [
+      {
+        session_id: DEMO_SESSION_ID,
+        type: "PRACTICE_1",
+        start_time_utc: DEMO_START_UTC,
+        end_time_utc: DEMO_END_UTC,
+        status: "CONFIRMED",
+      },
+    ],
+  };
+}
+
+export function withDemoEvent(calendar: Calendar): Calendar {
+  const demo = getDemoEvent20261218(calendar.season);
+  if (!demo) return calendar;
+  if (calendar.events.some((event) => event.event_id === demo.event_id)) return calendar;
+  return {
+    ...calendar,
+    events: [...calendar.events, demo],
+  };
+}
+
 export const SCHEDULED_TEST_SEASON = 2027;
 export const SCHEDULED_TEST_ACTIVE_FROM_UTC = "2026-12-13T21:50:00Z";
 export const SCHEDULED_TEST_START_UTC = "2026-12-13T22:20:00Z"; // 2026-12-14 03:50:00 IST
@@ -160,11 +204,18 @@ export function deviceSnapshot(
   now = new Date(),
   activeTestAlarm: TestAlarmDocument | null = null,
 ) {
-  const upcoming: { ms: number; event: Event; session: Session }[] = [];
-  for (const event of calendar.events) {
+  const activeCalendar = withDemoEvent(calendar);
+  const upcoming: { ms: number; event: Event; session: Session & { end_time_utc?: string | null } }[] = [];
+  for (const event of activeCalendar.events) {
     for (const session of event.sessions) {
-      const ms = session.start_time_utc ? Date.parse(session.start_time_utc) : NaN;
-      if (ms > now.getTime() && ["CONFIRMED", "RESCHEDULED"].includes(session.status)) upcoming.push({ ms, event, session });
+      const s = session as Session & { end_time_utc?: string | null };
+      const ms = s.start_time_utc ? Date.parse(s.start_time_utc) : NaN;
+      const endMs = s.end_time_utc ? Date.parse(s.end_time_utc) : NaN;
+      const isFutureOrActiveDemo =
+        ms > now.getTime() || (Number.isFinite(endMs) && endMs > now.getTime());
+      if (isFutureOrActiveDemo && ["CONFIRMED", "RESCHEDULED"].includes(s.status)) {
+        upcoming.push({ ms, event, session: s });
+      }
     }
   }
 
@@ -209,6 +260,7 @@ export function deviceSnapshot(
     weekend_type: event.weekend_type,
     type: session.type,
     start_time_utc: session.start_time_utc,
+    ...(session.end_time_utc ? { end_time_utc: session.end_time_utc } : {}),
     status: session.status,
   }));
   const preAlertSeconds =

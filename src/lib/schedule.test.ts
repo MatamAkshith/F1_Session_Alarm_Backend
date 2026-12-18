@@ -3,6 +3,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   buildTestAlarmRecord,
+  DEMO_END_UTC,
+  DEMO_EVENT_ID,
+  DEMO_SESSION_ID,
+  DEMO_START_UTC,
   deviceSnapshot,
   getScheduledTestAlarm,
   PRE_ALERT_SECONDS,
@@ -11,6 +15,7 @@ import {
   SCHEDULED_TEST_START_UTC,
   TEST_PRE_ALERT_SECONDS,
   validateCalendar,
+  withDemoEvent,
 } from "./schedule.ts";
 
 const calendar = {
@@ -50,6 +55,34 @@ test("device snapshot only exposes future confirmed sessions for local alarms", 
   assert.equal(PRE_ALERT_SECONDS[24], 600);
   assert.equal(deviceSnapshot(parsed, new Date("2030-01-02T00:00:00Z")).body.next_session, null);
   assert.equal(validateCalendar({ ...calendar, events: [] }, 2027), null);
+});
+
+test("temporary 2026-12-18 demo session is included in 2027 snapshot and preserves official events", () => {
+  const parsed = validateCalendar(calendar, 2027);
+  assert.ok(parsed);
+
+  const enriched = withDemoEvent(parsed);
+  assert.equal(enriched.events.length, 2);
+  const demo = enriched.events.find((e) => e.event_id === DEMO_EVENT_ID);
+  assert.ok(demo);
+  assert.equal(demo.name, "Demo Grand Prix");
+  assert.equal(demo.round, 99);
+  assert.equal(demo.timezone, "Asia/Kolkata");
+  assert.equal(demo.sessions.length, 1);
+  assert.equal(demo.sessions[0].session_id, DEMO_SESSION_ID);
+  assert.equal(demo.sessions[0].type, "PRACTICE_1");
+  assert.equal(demo.sessions[0].status, "CONFIRMED");
+  assert.equal(demo.sessions[0].start_time_utc, DEMO_START_UTC);
+  assert.equal((demo.sessions[0] as { end_time_utc?: string }).end_time_utc, DEMO_END_UTC);
+
+  const beforeStart = new Date("2026-12-18T15:20:00Z");
+  const snap = deviceSnapshot(parsed, beforeStart);
+  assert.equal(snap.body.next_session?.session_id, DEMO_SESSION_ID);
+  assert.equal(snap.body.next_session?.event_id, DEMO_EVENT_ID);
+  assert.equal(snap.body.next_session?.round, 99);
+  assert.equal(snap.body.next_session?.start_time_utc, DEMO_START_UTC);
+  assert.equal(snap.body.upcoming_sessions.length, 2);
+  assert.equal(snap.body.upcoming_sessions[1].session_id, "2027-test-grand-prix-race");
 });
 
 test("temporary 30-minute test alarm integrates into device snapshot and preserves official calendar", () => {
@@ -108,12 +141,12 @@ test("one-time scheduled 3:50 AM IST test alarm activates, updates ETag, and exp
   const parsed = validateCalendar(calendar, 2027);
   assert.ok(parsed);
 
-  // 1. Before scheduled activation window
+  // 1. Before scheduled activation window (includes active 2026-12-18 demo session)
   const before = new Date("2026-12-13T21:49:59Z");
   assert.equal(getScheduledTestAlarm(2027, before), null);
   const snapBefore = deviceSnapshot(parsed, before, getScheduledTestAlarm(2027, before));
-  assert.equal(snapBefore.body.upcoming_sessions.length, 1);
-  assert.equal(snapBefore.body.next_session?.session_id, "2027-test-grand-prix-race");
+  assert.equal(snapBefore.body.upcoming_sessions.length, 2);
+  assert.equal(snapBefore.body.next_session?.session_id, DEMO_SESSION_ID);
   assert.deepEqual(snapBefore.body.alarm_config.pre_alert_seconds, PRE_ALERT_SECONDS);
 
   // 2. Active window: T-10m (22:10:00Z), T-5m (22:15:00Z), T=0 (22:20:00Z), and immediately after T=0 (22:21:00Z)
@@ -133,7 +166,7 @@ test("one-time scheduled 3:50 AM IST test alarm activates, updates ETag, and exp
 
     const snap = deviceSnapshot(parsed, t, scheduled);
     assert.notEqual(snap.etag, snapBefore.etag);
-    assert.equal(snap.body.upcoming_sessions.length, 2);
+    assert.equal(snap.body.upcoming_sessions.length, 3);
     assert.equal(snap.body.next_session?.session_id, "2027-test-grand-prix-20261213t222000z-race");
     assert.equal(snap.body.next_session?.event_name, "TEST GRAND PRIX");
     assert.equal(snap.body.next_session?.start_time_utc, "2026-12-13T22:20:00Z");
@@ -150,8 +183,8 @@ test("one-time scheduled 3:50 AM IST test alarm activates, updates ETag, and exp
   const afterExpiry = new Date("2026-12-13T22:35:00Z");
   assert.equal(getScheduledTestAlarm(2027, afterExpiry), null);
   const snapAfterExpiry = deviceSnapshot(parsed, afterExpiry, getScheduledTestAlarm(2027, afterExpiry));
-  assert.equal(snapAfterExpiry.body.upcoming_sessions.length, 1);
-  assert.equal(snapAfterExpiry.body.next_session?.session_id, "2027-test-grand-prix-race");
+  assert.equal(snapAfterExpiry.body.upcoming_sessions.length, 2);
+  assert.equal(snapAfterExpiry.body.next_session?.session_id, DEMO_SESSION_ID);
   assert.deepEqual(snapAfterExpiry.body.alarm_config.pre_alert_seconds, PRE_ALERT_SECONDS);
   assert.equal(snapAfterExpiry.etag, snapBefore.etag);
 
